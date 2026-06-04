@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ollama-foreman</title>
+<style>
+  :root {
+    --bg:#0d1117; --panel:#161b22; --border:#30363d; --fg:#e6edf3;
+    --muted:#8b949e; --accent:#2f81f7; --green:#3fb950; --yellow:#d29922; --red:#f85149;
+    --mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  header { display:flex; align-items:baseline; gap:16px; padding:14px 22px;
+           border-bottom:1px solid var(--border); flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; letter-spacing:.5px; }
+  header h1 .dot { color:var(--accent); }
+  .meta { color:var(--muted); font-size:12.5px; font-family:var(--mono); }
+  .meta b { color:var(--fg); font-weight:600; }
+  main { display:grid; grid-template-columns:1fr 1fr; gap:16px; padding:18px 22px; max-width:1200px; }
+  @media (max-width:880px){ main{grid-template-columns:1fr;} }
+  .panel { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:16px; }
+  .panel h2 { font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted);
+              margin:0 0 12px; font-weight:600; }
+  .span2 { grid-column:1 / -1; }
+
+  /* live card */
+  .live { display:flex; gap:22px; align-items:center; flex-wrap:wrap; }
+  .tps { font-size:46px; font-weight:700; font-family:var(--mono); line-height:1; }
+  .tps small { font-size:14px; color:var(--muted); font-weight:400; }
+  .stat { font-family:var(--mono); font-size:13px; color:var(--muted); }
+  .stat b { color:var(--fg); font-size:18px; }
+  .phase { display:inline-block; padding:3px 10px; border-radius:20px; font-size:11px;
+           font-weight:600; text-transform:uppercase; letter-spacing:.5px; }
+  .phase.thinking { background:rgba(210,153,34,.15); color:var(--yellow); }
+  .phase.answering { background:rgba(63,185,80,.15); color:var(--green); }
+  .phase.idle { background:rgba(139,148,158,.15); color:var(--muted); }
+  .preview { margin-top:12px; font-family:var(--mono); font-size:12px; color:var(--muted);
+             white-space:pre-wrap; word-break:break-word; max-height:60px; overflow:hidden; }
+
+  /* vram bars */
+  .barrow { margin-bottom:10px; }
+  .barrow .lbl { display:flex; justify-content:space-between; font-size:12px;
+                 font-family:var(--mono); margin-bottom:4px; }
+  .bar { height:10px; background:#21262d; border-radius:5px; overflow:hidden; display:flex; }
+  .bar .vram { background:var(--green); }
+  .bar .cpu { background:var(--red); }
+  .offload-warn { color:var(--yellow); font-size:11.5px; margin-top:2px; }
+
+  /* form */
+  textarea, input, select { width:100%; background:#0d1117; color:var(--fg);
+    border:1px solid var(--border); border-radius:7px; padding:9px; font-family:var(--mono);
+    font-size:13px; }
+  textarea { resize:vertical; min-height:70px; }
+  .row { display:flex; gap:10px; margin-top:10px; }
+  .row > * { flex:1; }
+  button { background:var(--accent); color:#fff; border:none; border-radius:7px; padding:10px 16px;
+    font-size:13px; font-weight:600; cursor:pointer; }
+  button:hover { filter:brightness(1.1); }
+  label { font-size:11px; color:var(--muted); display:block; margin:10px 0 4px; }
+
+  /* table */
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th { text-align:left; color:var(--muted); font-weight:600; font-size:11px;
+       text-transform:uppercase; letter-spacing:.5px; padding:6px 8px; border-bottom:1px solid var(--border); }
+  td { padding:7px 8px; border-bottom:1px solid #21262d; font-family:var(--mono); vertical-align:top; }
+  td.num { text-align:right; }
+  .st { font-weight:600; }
+  .st.done { color:var(--green); } .st.error { color:var(--red); }
+  .st.running { color:var(--accent); } .st.queued { color:var(--muted); }
+  .ans { color:var(--muted); max-width:320px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="dot">●</span> ollama-foreman</h1>
+  <span class="meta">ollama <b id="m-host">…</b> · v<b id="m-ver">…</b></span>
+  <span class="meta">model <b id="m-model">…</b></span>
+  <span class="meta">queue <b id="m-queue">0</b></span>
+</header>
+
+<main>
+  <section class="panel span2">
+    <h2>Current job</h2>
+    <div class="live">
+      <div>
+        <div class="tps"><span id="l-tps">—</span><small> tok/s (live)</small></div>
+      </div>
+      <div class="stat">job <b id="l-id">—</b></div>
+      <div class="stat">tokens <b id="l-tokens">0</b></div>
+      <div class="stat">elapsed <b id="l-elapsed">0.0</b>s</div>
+      <div><span id="l-phase" class="phase idle">idle</span></div>
+    </div>
+    <div class="preview" id="l-preview"></div>
+  </section>
+
+  <section class="panel">
+    <h2>VRAM / offload</h2>
+    <div id="vram">Nothing loaded.</div>
+  </section>
+
+  <section class="panel">
+    <h2>Submit a job</h2>
+    <textarea id="f-text" placeholder="Prompt text…"></textarea>
+    <div class="row">
+      <div>
+        <label>model (blank = default)</label>
+        <input id="f-model" placeholder="">
+      </div>
+      <div>
+        <label>think</label>
+        <select id="f-think">
+          <option value="">auto</option>
+          <option value="true">on</option>
+          <option value="false">off</option>
+        </select>
+      </div>
+    </div>
+    <div class="row"><button id="f-submit">Enqueue</button></div>
+    <div class="meta" id="f-msg" style="margin-top:8px;"></div>
+  </section>
+
+  <section class="panel span2">
+    <h2>Recent jobs · <span id="s-summary" class="meta"></span></h2>
+    <table>
+      <thead><tr>
+        <th>#</th><th>type</th><th>model</th><th>status</th>
+        <th class="num">tok/s</th><th class="num">tokens</th><th>answer</th>
+      </tr></thead>
+      <tbody id="jobs"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = n => (n==null||isNaN(n)) ? "—" : (+n).toLocaleString();
+const bytes = n => n==null ? "?" : (n/1e9).toFixed(2)+" GB";
+
+let liveStart = null, liveTimer = null;
+
+async function loadMeta(){
+  const m = await (await fetch('/api/meta')).json();
+  $('m-host').textContent = m.ollama_host.replace(/^https?:\/\//,'');
+  $('m-ver').textContent = m.ollama_version;
+  $('m-model').textContent = m.default_model;
+}
+
+async function loadJobs(){
+  const d = await (await fetch('/jobs?limit=40')).json();
+  const s = d.stats || {};
+  $('s-summary').textContent =
+    `${fmt(s.done)} done · ${fmt(s.errored)} err · avg ${s.avg_tps?(+s.avg_tps).toFixed(1):'—'} tok/s · ${fmt(s.total_tokens)} tokens total`;
+  const tb = $('jobs'); tb.innerHTML='';
+  for(const j of d.jobs){
+    const tr = document.createElement('tr');
+    const ans = (j.answer||j.error||'').replace(/\s+/g,' ').slice(0,160);
+    tr.innerHTML =
+      `<td>${j.id}</td><td>${j.type}</td><td>${j.model||'—'}</td>`+
+      `<td class="st ${j.status}">${j.status}</td>`+
+      `<td class="num">${j.tokens_per_sec?(+j.tokens_per_sec).toFixed(1):'—'}</td>`+
+      `<td class="num">${fmt(j.eval_count)}</td>`+
+      `<td class="ans" title="${(ans||'').replace(/"/g,'&quot;')}">${ans||''}</td>`;
+    tb.appendChild(tr);
+  }
+}
+
+function setPhase(p){
+  const el=$('l-phase');
+  el.className='phase '+(p||'idle');
+  el.textContent=p||'idle';
+}
+function tickElapsed(){
+  if(liveStart!=null) $('l-elapsed').textContent=((performance.now()-liveStart)/1000).toFixed(1);
+}
+
+function renderVram(models){
+  const box=$('vram');
+  if(!models||!models.length){ box.innerHTML='<span class="meta">Nothing loaded.</span>'; return; }
+  box.innerHTML='';
+  for(const m of models){
+    const size=m.size||0, vram=m.size_vram||0;
+    const pctV = size? Math.round(vram/size*100):0;
+    const cpu = Math.max(size-vram,0);
+    const row=document.createElement('div'); row.className='barrow';
+    row.innerHTML=
+      `<div class="lbl"><span>${m.name||m.model}</span><span>${pctV}% on GPU · ${bytes(vram)}/${bytes(size)}</span></div>`+
+      `<div class="bar"><div class="vram" style="width:${pctV}%"></div><div class="cpu" style="width:${100-pctV}%"></div></div>`+
+      (cpu>0?`<div class="offload-warn">⚠ ${bytes(cpu)} offloaded to CPU — expect a tok/s drop</div>`:``);
+    box.appendChild(row);
+  }
+}
+
+function onEvent(ev){
+  const d = JSON.parse(ev.data);
+  switch(d.type){
+    case 'hello': case 'queued': case 'idle':
+      if(d.queue_depth!=null) $('m-queue').textContent=d.queue_depth;
+      if(d.type==='idle'){ setPhase('idle'); $('l-tps').textContent='—';
+        if(liveTimer){clearInterval(liveTimer); liveTimer=null;} liveStart=null; }
+      break;
+    case 'job_start':
+      $('l-id').textContent=d.id; $('l-tokens').textContent='0'; $('l-tps').textContent='…';
+      $('l-preview').textContent=d.preview||''; $('m-queue').textContent=d.queue_depth??'0';
+      setPhase('thinking'); liveStart=performance.now();
+      if(liveTimer) clearInterval(liveTimer); liveTimer=setInterval(tickElapsed,100);
+      break;
+    case 'token':
+      $('l-tokens').textContent=fmt(d.tokens);
+      $('l-tps').textContent = (d.rolling_tps==null) ? '…' : (+d.rolling_tps).toFixed(1);
+      setPhase(d.phase);
+      break;
+    case 'job_done':
+      if(liveTimer){clearInterval(liveTimer); liveTimer=null;}
+      setPhase('idle'); liveStart=null;
+      if(d.status==='done' && d.tokens_per_sec) $('l-tps').textContent=(+d.tokens_per_sec).toFixed(1);
+      loadJobs();
+      break;
+    case 'ps':
+      renderVram(d.models);
+      break;
+  }
+}
+
+$('f-submit').onclick = async () => {
+  const text=$('f-text').value.trim();
+  if(!text){ $('f-msg').textContent='Enter some prompt text.'; return; }
+  const body={type:'prompt', input:{text}};
+  const model=$('f-model').value.trim(); if(model) body.model=model;
+  const think=$('f-think').value; if(think) body.think = think==='true';
+  $('f-msg').textContent='Enqueuing…';
+  try{
+    const r=await (await fetch('/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    $('f-msg').textContent=`Queued job #${r.id}.`; $('f-text').value='';
+    loadJobs();
+  }catch(e){ $('f-msg').textContent='Error: '+e; }
+};
+
+loadMeta(); loadJobs();
+const es = new EventSource('/events');
+es.onmessage = onEvent;
+es.onerror = () => { /* browser auto-reconnects */ };
+setInterval(loadJobs, 5000);
+</script>
+</body>
+</html>
